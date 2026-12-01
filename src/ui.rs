@@ -131,8 +131,13 @@ pub(crate) fn draw_icon(p: &egui::Painter, icon: Icon, c: Pos2, col: Color32, cu
             p.line_segment([v(-4.0, 0.0), v(4.0, 0.0)], st);
         }
         Icon::Backdrop => {
-            p.rect_stroke(Rect::from_center_size(c, Vec2::new(18.0, 15.0)), 3.0, st);
-            p.rect_stroke(Rect::from_center_size(c, Vec2::new(9.0, 7.0)), 1.5, st);
+            // tinted canvas with a solid "screenshot" card floating on it
+            let outer = Rect::from_center_size(c, Vec2::new(19.0, 16.0));
+            p.rect_filled(outer, 4.0, Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 45));
+            p.rect_stroke(outer, 4.0, st);
+            let card = Rect::from_center_size(c, Vec2::new(11.0, 8.0));
+            p.rect_filled(card.translate(Vec2::new(0.0, 1.5)), 2.0, Color32::from_black_alpha(90));
+            p.rect_filled(card, 2.0, col);
         }
         Icon::Resize => {
             // crop glyph: two interlocking corner brackets
