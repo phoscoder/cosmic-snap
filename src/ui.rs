@@ -1,6 +1,7 @@
 //! Toolbar widgets: palette, vector icons and dark panel styling.
 #![allow(unused_imports)]
 use crate::shapes::rot;
+use eframe::egui::epaint::CubicBezierShape;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 pub(crate) const PALETTE: [Color32; 8] = [
@@ -37,8 +38,14 @@ pub(crate) fn draw_icon(p: &egui::Painter, icon: Icon, c: Pos2, col: Color32, cu
             p.circle_stroke(c, 8.0, st);
         }
         Icon::Pen => {
-            let pts = vec![v(-8.0, 5.0), v(-4.5, -4.0), v(-1.0, 4.0), v(2.5, -4.0), v(5.0, 1.0), v(8.0, -2.0)];
-            p.add(egui::Shape::line(pts, st));
+            // smooth hand-drawn "~" stroke made of two mirrored cubic curves, with round end caps
+            let a = [v(-8.0, 4.5), v(-7.0, -5.5), v(-1.5, -5.0), v(0.0, 0.0)];
+            let b = [v(0.0, 0.0), v(1.5, 5.0), v(7.0, 5.5), v(8.0, -4.5)];
+            for pts in [a, b] {
+                p.add(CubicBezierShape::from_points_stroke(pts, false, Color32::TRANSPARENT, st));
+            }
+            p.circle_filled(a[0], 0.9, col);
+            p.circle_filled(b[3], 0.9, col);
         }
         Icon::Highlight => {
             // chisel-tip highlighter pen, angled, with a translucent swipe under the tip
