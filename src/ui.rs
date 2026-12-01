@@ -113,8 +113,13 @@ pub(crate) fn draw_icon(p: &egui::Painter, icon: Icon, c: Pos2, col: Color32, cu
             p.line_segment([start, start + Vec2::new(-6.0, 0.0)], st);
         }
         Icon::Copy => {
-            p.rect_stroke(Rect::from_center_size(v(-2.0, -2.0), Vec2::splat(11.0)), 2.0, st);
-            p.rect_stroke(Rect::from_center_size(v(2.5, 2.5), Vec2::splat(11.0)), 2.0, st);
+            // Material-style: tall front sheet top-right, L-shaped sheet behind it bottom-left.
+            // Whole-pixel coordinates keep the strokes crisp.
+            p.rect_stroke(Rect::from_min_max(v(-3.0, -9.0), v(8.0, 4.0)), 2.0, st);
+            let mut back = vec![v(-8.0, -5.0)];
+            back.extend(arc(v(-6.0, 7.0), 2.0, 180.0, 90.0));
+            back.push(v(4.0, 9.0));
+            p.add(egui::Shape::line(back, st));
         }
         Icon::Save => {
             p.line_segment([v(0.0, -8.0), v(0.0, 3.0)], st);
@@ -149,6 +154,16 @@ pub(crate) fn draw_icon(p: &egui::Painter, icon: Icon, c: Pos2, col: Color32, cu
             p.line_segment([v(-6.0, 6.0), v(6.0, -6.0)], st);
         }
     }
+}
+
+/// Points along a circular arc, angles in degrees (0 = +x, 90 = +y, screen coordinates).
+fn arc(center: Pos2, r: f32, from: f32, to: f32) -> Vec<Pos2> {
+    (0..=6)
+        .map(|i| {
+            let t = (from + (to - from) * i as f32 / 6.0).to_radians();
+            center + Vec2::new(t.cos(), t.sin()) * r
+        })
+        .collect()
 }
 
 pub(crate) fn icon_btn(ui: &mut egui::Ui, icon: Icon, active: bool, tip: &str, cur: Color32) -> egui::Response {
