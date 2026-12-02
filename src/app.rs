@@ -2,7 +2,7 @@
 #![allow(unused_imports)]
 use crate::notify;
 use crate::raster::{blur, contrast, render};
-use crate::shapes::{arrow_segments, ellipse_points, Shape, Tool};
+use crate::shapes::{arrow_segments, ellipse_points, Shape, Tool, HIGHLIGHT_ALPHA};
 use crate::system::{png_bytes, save_path, wl_copy};
 use crate::ui::{dark_frame, icon_btn, sep, Icon, ACCENT, PALETTE, PANEL};
 use ab_glyph::FontArc;
@@ -383,7 +383,7 @@ impl App {
                 }
             }
             Shape::Highlight { pts, c, w } => {
-                let col = Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 102);
+                let col = Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (HIGHLIGHT_ALPHA * 255.0) as u8);
                 let pts: Vec<_> = pts.iter().map(|p| tp(*p)).collect();
                 if pts.len() > 1 {
                     painter.add(egui::Shape::line(pts, Stroke::new(w * k, col)));

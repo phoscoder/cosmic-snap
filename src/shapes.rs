@@ -80,3 +80,5 @@ pub(crate) fn ellipse_points(a: Pos2, b: Pos2) -> Vec<Pos2> {
         .collect()
 }
 
+/// Opacity of the highlighter, shared by the editor preview and the export.
+pub(crate) const HIGHLIGHT_ALPHA: f32 = 0.28;

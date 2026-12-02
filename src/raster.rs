@@ -1,6 +1,6 @@
 //! Software rasteriser used to bake annotations into the exported image.
 #![allow(unused_imports)]
-use crate::shapes::{arrow_segments, ellipse_points, norm_rect, Shape};
+use crate::shapes::{arrow_segments, ellipse_points, norm_rect, Shape, HIGHLIGHT_ALPHA};
 use ab_glyph::{point, Font, FontArc, PxScale, ScaleFont};
 use eframe::egui::{Color32, Pos2};
 use image::{Rgba, RgbaImage};
@@ -199,7 +199,7 @@ pub(crate) fn raster_shape(img: &mut RgbaImage, s: &Shape, font: Option<&FontArc
         }
         Shape::Highlight { pts, c, w } => {
             let segs = poly_segs(pts);
-            stroke_segments(img, &segs, *w, *c, 0.4)
+            stroke_segments(img, &segs, *w, *c, HIGHLIGHT_ALPHA)
         }
         Shape::Redact { a, b } => blur_rect(img, *a, *b),
         Shape::Marker { p, n, c, r } => {
