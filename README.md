@@ -11,11 +11,11 @@ The binary is called `cosmic-snap`.
 
 Select a region and annotate it in place. The floating toolbar sits right under your selection:
 
-![Floating toolbar under the selected region](docs/screenshots/toolbar.png)
+![Floating toolbar under the selected region](docs/preview/toolbar.png)
 
 Arrows, boxes, numbered markers, text and highlights, all drawn straight onto the frozen screen:
 
-![An annotated screenshot](docs/screenshots/annotated.png)
+![An annotated screenshot](docs/preview/annotated.png)
 
 ## Features
 
