@@ -151,7 +151,7 @@ impl App {
 
             let Phase::Select { start, cur } = &mut self.phase else { return };
             if resp.drag_started() {
-                *start = resp.interact_pointer_pos();
+                *start = ctx.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
             }
             if resp.dragged() {
                 *cur = resp.interact_pointer_pos();
@@ -485,9 +485,12 @@ impl App {
             }
             let to_crop = |p: Pos2| Pos2::new(((p.x - sel_s.min.x) / s).clamp(0.0, cw), ((p.y - sel_s.min.y) / s).clamp(0.0, ch));
 
+            // egui reports a drag only after the pointer has moved a few px, so start shapes where the button went down
+            let press = ctx.input(|i| i.pointer.press_origin());
+
             if !editing && self.tool != Tool::Resize {
                 if resp.drag_started() {
-                    if let Some(p) = resp.interact_pointer_pos() {
+                    if let Some(p) = press.or(resp.interact_pointer_pos()) {
                         self.draft = self.make_draft(to_crop(p));
                     }
                 }
@@ -554,7 +557,7 @@ impl App {
                     started = Some(Handle::Move);
                 }
                 if let Some(h) = started {
-                    if let Some(p) = ctx.input(|i| i.pointer.interact_pos()) {
+                    if let Some(p) = press.or(ctx.input(|i| i.pointer.interact_pos())) {
                         self.resize_drag = Some((h, self.sel, to_full(p)));
                     }
                 }
