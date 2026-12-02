@@ -22,7 +22,7 @@ Arrows, boxes, numbered markers, text and highlights, all drawn straight onto th
 - Frozen-screen region selector with crosshair guides and a live size readout (click for full screen)
 - In-place editing: the selection stays bright, the rest of the screen is dimmed
 - Resize tool: drag handles on the selection's edges and corners to grow or crop it, or drag inside to move it; annotations stay put
-- Tools: arrow, rectangle, ellipse, freehand pen, highlighter, redact, numbered markers, text
+- Tools: arrow, line (Shift snaps to 45°), rectangle, ellipse, freehand pen, highlighter, redact (blur), numbered markers, text
 - Color palette, custom color picker, mouse-wheel tool size, undo/redo
 - OCR: copy all text in the selection to the clipboard (Tesseract)
 - Optional backdrop: gradient padding with rounded corners, applied on export
@@ -67,6 +67,7 @@ path to the binary (for example `/home/you/.local/bin/cosmic-snap`) and a combo 
 | Key | Action | Key | Action |
 |---|---|---|---|
 | `A` | Arrow | `Wheel` | Tool size |
+| `L` | Line | `Shift` | Snap line to 45° |
 | `R` | Rectangle | `O` | Copy text (OCR) |
 | `E` | Ellipse | `B` | Toggle backdrop |
 | `F` | Freehand | `Ctrl+Z` | Undo |
@@ -79,7 +80,7 @@ path to the binary (for example `/home/you/.local/bin/cosmic-snap`) and a combo 
 
 ## Limitations
 
-- Redact draws a solid black box; it does not blur or pixelate.
+- Redact blurs the area heavily. Blur hides text well, but for secrets such as passwords or keys, crop them out instead.
 - No window-click selection, pins, crop or scroll capture yet.
 - The region selector is a fullscreen window, not a layer-shell surface.
 

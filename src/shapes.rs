@@ -7,6 +7,7 @@ use eframe::egui::{Color32, Pos2, Rect, Vec2};
 #[derive(Clone)]
 pub(crate) enum Shape {
     Arrow { a: Pos2, b: Pos2, c: Color32, w: f32 },
+    Line { a: Pos2, b: Pos2, c: Color32, w: f32 },
     Rect { a: Pos2, b: Pos2, c: Color32, w: f32 },
     Ellipse { a: Pos2, b: Pos2, c: Color32, w: f32 },
     Free { pts: Vec<Pos2>, c: Color32, w: f32 },
@@ -20,7 +21,7 @@ impl Shape {
     /// Move the whole shape by `d` (used to keep annotations anchored when the region changes).
     pub(crate) fn translate(&mut self, d: Vec2) {
         match self {
-            Shape::Arrow { a, b, .. } | Shape::Rect { a, b, .. } | Shape::Ellipse { a, b, .. } | Shape::Redact { a, b } => {
+            Shape::Arrow { a, b, .. } | Shape::Line { a, b, .. } | Shape::Rect { a, b, .. } | Shape::Ellipse { a, b, .. } | Shape::Redact { a, b } => {
                 *a += d;
                 *b += d;
             }
@@ -33,6 +34,7 @@ impl Shape {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Tool {
     Arrow,
+    Line,
     Rect,
     Ellipse,
     Free,

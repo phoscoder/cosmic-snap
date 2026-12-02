@@ -1,7 +1,7 @@
 //! The editor application: region selection phase and in-place annotation phase.
 #![allow(unused_imports)]
 use crate::notify;
-use crate::raster::{contrast, render};
+use crate::raster::{blur, contrast, render};
 use crate::shapes::{arrow_segments, ellipse_points, Shape, Tool};
 use crate::system::{png_bytes, save_path, wl_copy};
 use crate::ui::{dark_frame, icon_btn, sep, Icon, ACCENT, PALETTE, PANEL};
@@ -64,6 +64,7 @@ pub(crate) struct App {
     resize_drag: Option<(Handle, Rect, Pos2)>, // handle, selection at drag start, pointer at drag start (image px)
     full: RgbaImage,
     tex: egui::TextureHandle,
+    blur_tex: Option<egui::TextureHandle>, // blurred copy of `full`, built on first redact
     base: RgbaImage,
     sel: Rect, // selection, in full-image pixels
     shapes: Vec<Shape>,
@@ -101,6 +102,7 @@ impl App {
             base: full.clone(),
             full,
             tex,
+            blur_tex: None,
             sel: Rect::from_min_size(Pos2::ZERO, Vec2::new(w as f32, h as f32)),
             shapes: vec![],
             redo: vec![],
@@ -344,6 +346,7 @@ impl App {
         let (c, w) = (self.color, self.width);
         Some(match self.tool {
             Tool::Arrow => Shape::Arrow { a: p, b: p, c, w },
+            Tool::Line => Shape::Line { a: p, b: p, c, w },
             Tool::Rect => Shape::Rect { a: p, b: p, c, w },
             Tool::Ellipse => Shape::Ellipse { a: p, b: p, c, w },
             Tool::Free => Shape::Free { pts: vec![p], c, w },
@@ -360,6 +363,11 @@ impl App {
                 for (p, q) in arrow_segments(*a, *b, *w) {
                     painter.line_segment([tp(p), tp(q)], Stroke::new(w * k, *c));
                 }
+            }
+            Shape::Line { a, b, c, w } => {
+                painter.line_segment([tp(*a), tp(*b)], Stroke::new(w * k, *c));
+                painter.circle_filled(tp(*a), w * k / 2.0, *c);
+                painter.circle_filled(tp(*b), w * k / 2.0, *c);
             }
             Shape::Rect { a, b, c, w } => {
                 painter.rect_stroke(Rect::from_two_pos(tp(*a), tp(*b)), 0.0, Stroke::new(w * k, *c));
@@ -382,7 +390,20 @@ impl App {
                 }
             }
             Shape::Redact { a, b } => {
-                painter.rect_filled(Rect::from_two_pos(tp(*a), tp(*b)), 0.0, Color32::BLACK);
+                let r = Rect::from_two_pos(*a, *b);
+                let screen = Rect::from_two_pos(tp(r.min), tp(r.max));
+                match &self.blur_tex {
+                    Some(t) => {
+                        // the blurred texture covers the full frame; map the crop-space rect into it
+                        let size = Vec2::new(self.full.width() as f32, self.full.height() as f32);
+                        let o = self.sel.min.to_vec2();
+                        let uv = Rect::from_min_max(((r.min + o).to_vec2() / size).to_pos2(), ((r.max + o).to_vec2() / size).to_pos2());
+                        painter.image(t.id(), screen, uv, Color32::WHITE);
+                    }
+                    None => {
+                        painter.rect_filled(screen, 0.0, Color32::from_gray(128));
+                    }
+                }
             }
             Shape::Marker { p, n, c, r } => {
                 painter.circle_filled(tp(*p), r * k, *c);
@@ -413,7 +434,7 @@ impl App {
                 if i.key_pressed(egui::Key::Escape) { std::process::exit(0); }
                 if !cmd {
                     for (k, t) in [
-                        (egui::Key::A, Tool::Arrow), (egui::Key::R, Tool::Rect), (egui::Key::E, Tool::Ellipse),
+                        (egui::Key::A, Tool::Arrow), (egui::Key::L, Tool::Line), (egui::Key::R, Tool::Rect), (egui::Key::E, Tool::Ellipse),
                         (egui::Key::F, Tool::Free), (egui::Key::H, Tool::Highlight), (egui::Key::D, Tool::Redact),
                         (egui::Key::C, Tool::Marker), (egui::Key::T, Tool::Text), (egui::Key::V, Tool::Resize),
                     ] {
@@ -430,6 +451,12 @@ impl App {
                     if i.key_pressed(egui::Key::F1) { self.help = !self.help; }
                 }
             });
+        }
+
+        if self.blur_tex.is_none() && (self.tool == Tool::Redact || self.shapes.iter().any(|s| matches!(s, Shape::Redact { .. }))) {
+            let b = blur(&self.full);
+            let ci = egui::ColorImage::from_rgba_unmultiplied([b.width() as usize, b.height() as usize], b.as_raw());
+            self.blur_tex = Some(ctx.load_texture("blur", ci, egui::TextureOptions::LINEAR));
         }
 
         // ── canvas ──
@@ -468,7 +495,13 @@ impl App {
                     if let (Some(p), Some(d)) = (resp.interact_pointer_pos(), self.draft.as_mut()) {
                         let p = to_crop(p);
                         match d {
-                            Shape::Arrow { b, .. } | Shape::Rect { b, .. } | Shape::Ellipse { b, .. } | Shape::Redact { b, .. } => *b = p,
+                            Shape::Line { a, b, .. } if ctx.input(|i| i.modifiers.shift) => {
+                                // snap to the nearest 45° direction
+                                let d = p - *a;
+                                let ang = (d.y.atan2(d.x) / std::f32::consts::FRAC_PI_4).round() * std::f32::consts::FRAC_PI_4;
+                                *b = *a + Vec2::angled(ang) * d.length();
+                            }
+                            Shape::Arrow { b, .. } | Shape::Line { b, .. } | Shape::Rect { b, .. } | Shape::Ellipse { b, .. } | Shape::Redact { b, .. } => *b = p,
                             Shape::Free { pts, .. } | Shape::Highlight { pts, .. } => {
                                 if pts.last().map_or(true, |l| (*l - p).length() > 1.0) {
                                     pts.push(p);
@@ -592,6 +625,7 @@ impl App {
                         for (t, icon, tip) in [
                             (Tool::Resize, Icon::Resize, "Resize region (V)"),
                             (Tool::Arrow, Icon::Arrow, "Arrow (A)"),
+                            (Tool::Line, Icon::Line, "Line (L, Shift to snap)"),
                             (Tool::Rect, Icon::Rect, "Rectangle (R)"),
                             (Tool::Ellipse, Icon::Ellipse, "Ellipse (E)"),
                             (Tool::Free, Icon::Pen, "Freehand (F)"),
@@ -664,6 +698,7 @@ impl App {
                     egui::Grid::new("helpgrid").num_columns(4).spacing([14.0, 3.0]).show(ui, |ui| {
                         let rows = [
                             ("A", "Arrow", "Wheel", "Tool size"),
+                            ("L", "Line", "Shift", "Snap line 45°"),
                             ("R", "Rectangle", "O", "Copy text (OCR)"),
                             ("E", "Ellipse", "B", "Backdrop"),
                             ("F", "Freehand", "Ctrl+Z", "Undo"),

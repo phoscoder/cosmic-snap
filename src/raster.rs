@@ -81,11 +81,68 @@ pub(crate) fn stroke_segments(img: &mut RgbaImage, segs: &[(Pos2, Pos2)], w: f32
     }
 }
 
-pub(crate) fn fill_rect(img: &mut RgbaImage, a: Pos2, b: Pos2, c: Color32, alpha: f32) {
+/// Box radius (image px) of the redact blur. Three passes approximate a Gaussian with sigma ≈ 16px,
+/// which is enough to make screen text unreadable.
+pub(crate) const BLUR_RADIUS: u32 = 14;
+const BLUR_PASSES: u32 = 3;
+
+/// One sliding-window box blur pass along rows (`horizontal`) or columns, edges clamped.
+fn box_pass(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize, horizontal: bool) {
+    let (lines, len) = if horizontal { (h, w) } else { (w, h) };
+    let idx = |line: usize, i: usize| if horizontal { (line * w + i) * 4 } else { (i * w + line) * 4 };
+    let n = (2 * r + 1) as u32;
+    for line in 0..lines {
+        let mut sum = [0u32; 3];
+        for k in 0..=2 * r {
+            let i = idx(line, k.saturating_sub(r).min(len - 1));
+            for ch in 0..3 {
+                sum[ch] += src[i + ch] as u32;
+            }
+        }
+        for i in 0..len {
+            let o = idx(line, i);
+            for ch in 0..3 {
+                dst[o + ch] = ((sum[ch] + n / 2) / n) as u8;
+            }
+            dst[o + 3] = 255;
+            let add = idx(line, (i + r + 1).min(len - 1));
+            let sub = idx(line, i.saturating_sub(r));
+            for ch in 0..3 {
+                sum[ch] = sum[ch] + src[add + ch] as u32 - src[sub + ch] as u32;
+            }
+        }
+    }
+}
+
+/// Approximate Gaussian blur of the whole image.
+pub(crate) fn blur(img: &RgbaImage) -> RgbaImage {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let mut a = img.as_raw().clone();
+    let mut b = vec![0u8; a.len()];
+    for _ in 0..BLUR_PASSES {
+        box_pass(&a, &mut b, w, h, BLUR_RADIUS as usize, true);
+        box_pass(&b, &mut a, w, h, BLUR_RADIUS as usize, false);
+    }
+    RgbaImage::from_raw(w as u32, h as u32, a).expect("same size buffer")
+}
+
+/// Blur the pixels inside `a`–`b`, sampling a margin around it so the edges blend with their surroundings.
+pub(crate) fn blur_rect(img: &mut RgbaImage, a: Pos2, b: Pos2) {
     let r = norm_rect(a, b);
-    for y in (r.min.y.floor() as i32)..(r.max.y.ceil() as i32) {
-        for x in (r.min.x.floor() as i32)..(r.max.x.ceil() as i32) {
-            blend(img, x, y, c, alpha);
+    let (iw, ih) = (img.width() as i32, img.height() as i32);
+    let (x0, y0) = ((r.min.x.floor() as i32).max(0), (r.min.y.floor() as i32).max(0));
+    let (x1, y1) = ((r.max.x.ceil() as i32).min(iw), (r.max.y.ceil() as i32).min(ih));
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let pad = (BLUR_RADIUS * BLUR_PASSES) as i32;
+    let (px0, py0) = ((x0 - pad).max(0), (y0 - pad).max(0));
+    let (px1, py1) = ((x1 + pad).min(iw), (y1 + pad).min(ih));
+    let sub = image::imageops::crop_imm(img, px0 as u32, py0 as u32, (px1 - px0) as u32, (py1 - py0) as u32).to_image();
+    let blurred = blur(&sub);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            img.put_pixel(x as u32, y as u32, *blurred.get_pixel((x - px0) as u32, (y - py0) as u32));
         }
     }
 }
@@ -125,6 +182,7 @@ pub(crate) fn draw_text(img: &mut RgbaImage, font: &FontArc, p: Pos2, size: f32,
 pub(crate) fn raster_shape(img: &mut RgbaImage, s: &Shape, font: Option<&FontArc>) {
     match s {
         Shape::Arrow { a, b, c, w } => stroke_segments(img, &arrow_segments(*a, *b, *w), *w, *c, 1.0),
+        Shape::Line { a, b, c, w } => stroke_segments(img, &[(*a, *b)], *w, *c, 1.0),
         Shape::Rect { a, b, c, w } => {
             let r = norm_rect(*a, *b);
             let (p1, p2, p3, p4) = (r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom());
@@ -143,7 +201,7 @@ pub(crate) fn raster_shape(img: &mut RgbaImage, s: &Shape, font: Option<&FontArc
             let segs = poly_segs(pts);
             stroke_segments(img, &segs, *w, *c, 0.4)
         }
-        Shape::Redact { a, b } => fill_rect(img, *a, *b, Color32::BLACK, 1.0),
+        Shape::Redact { a, b } => blur_rect(img, *a, *b),
         Shape::Marker { p, n, c, r } => {
             fill_circle(img, *p, *r, *c);
             if let Some(f) = font {
@@ -221,3 +279,22 @@ pub(crate) fn render(base: &RgbaImage, shapes: &[Shape], font: Option<&FontArc>,
     out
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blur_keeps_flat_color_and_smooths_edges() {
+        let flat = RgbaImage::from_pixel(50, 40, Rgba([10, 200, 30, 255]));
+        assert_eq!(blur(&flat), flat);
+
+        // hard black/white edge: after blurring the redact area, no pixel near the edge stays pure
+        let mut img = RgbaImage::from_fn(100, 60, |x, _| if x < 50 { Rgba([0, 0, 0, 255]) } else { Rgba([255, 255, 255, 255]) });
+        blur_rect(&mut img, Pos2::new(30.0, 10.0), Pos2::new(70.0, 50.0));
+        let v = img.get_pixel(50, 30)[0];
+        assert!(v > 100 && v < 160, "edge pixel {v}");
+        assert_eq!(img.get_pixel(5, 30)[0], 0); // outside the rect is untouched
+        assert_eq!(img.get_pixel(95, 30)[0], 255);
+    }
+}
