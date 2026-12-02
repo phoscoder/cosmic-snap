@@ -7,7 +7,7 @@ Freeze the screen, drag a region, and annotate it in place with a floating toolb
 
 The binary is called `cosmic-snap`.
 
-## Screenshots
+## Preview
 
 Select a region and annotate it in place. The floating toolbar sits right under your selection:
 
