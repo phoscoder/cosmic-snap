@@ -19,7 +19,7 @@ pub(crate) const PANEL: Color32 = Color32::from_rgb(28, 28, 32);
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Icon {
-    Resize, Arrow, Line, Rect, Ellipse, Pen, Highlight, Redact, Marker, Text, Color, Undo, Redo, Copy, Save, Ocr, Backdrop, Close,
+    Pointer, Resize, Arrow, Line, Rect, Ellipse, Pen, Highlight, Redact, Marker, Text, Color, Undo, Redo, Copy, Save, Ocr, Backdrop, Close,
 }
 
 pub(crate) fn draw_icon(p: &egui::Painter, icon: Icon, c: Pos2, col: Color32, cur: Color32) {
@@ -30,6 +30,11 @@ pub(crate) fn draw_icon(p: &egui::Painter, icon: Icon, c: Pos2, col: Color32, cu
             p.line_segment([v(-7.0, 7.0), v(7.0, -7.0)], st);
             p.line_segment([v(7.0, -7.0), v(0.5, -7.0)], st);
             p.line_segment([v(7.0, -7.0), v(7.0, -0.5)], st);
+        }
+        Icon::Pointer => {
+            // classic mouse cursor arrow
+            let pts = vec![v(-5.0, -9.0), v(-5.0, 6.5), v(-1.4, 3.0), v(1.3, 8.8), v(3.9, 7.6), v(1.2, 1.9), v(6.0, 1.9)];
+            p.add(egui::Shape::closed_line(pts, Stroke { width: 1.6, color: col }));
         }
         Icon::Line => {
             p.line_segment([v(-7.0, 7.0), v(7.0, -7.0)], st);

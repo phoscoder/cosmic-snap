@@ -22,6 +22,7 @@ Arrows, boxes, numbered markers, text and highlights, all drawn straight onto th
 - Frozen-screen region selector with crosshair guides and a live size readout (click for full screen)
 - In-place editing: the selection stays bright, the rest of the screen is dimmed
 - Resize tool: drag handles on the selection's edges and corners to grow or crop it, or drag inside to move it; annotations stay put
+- Pointer tool: click a shape to select it, drag to move it, drag its handles to resize it, `Del` to delete it
 - Tools: arrow, line (Shift snaps to 45°), rectangle, ellipse, freehand pen, highlighter, redact (blur), numbered markers, text
 - Color palette, custom color picker, mouse-wheel tool size, undo/redo
 - OCR: copy all text in the selection to the clipboard (Tesseract)
@@ -76,6 +77,7 @@ path to the binary (for example `/home/you/.local/bin/cosmic-snap`) and a combo 
 | `C` | Numbered marker | `Ctrl+S` | Save |
 | `T` | Text | `Esc` | Close |
 | `V` | Resize region | `F1` | Hide the cheat sheet |
+| `P` | Pointer (select, move, resize) | `Del` | Delete selected shape |
 | `1`–`8` | Color | | |
 
 ## Limitations
