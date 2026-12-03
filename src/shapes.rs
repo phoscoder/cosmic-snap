@@ -8,8 +8,8 @@ use eframe::egui::{Color32, Pos2, Rect, Vec2};
 pub(crate) enum Shape {
     Arrow { a: Pos2, b: Pos2, c: Color32, w: f32 },
     Line { a: Pos2, b: Pos2, c: Color32, w: f32 },
-    Rect { a: Pos2, b: Pos2, c: Color32, w: f32 },
-    Ellipse { a: Pos2, b: Pos2, c: Color32, w: f32 },
+    Rect { a: Pos2, b: Pos2, c: Color32, w: f32, f: Option<Color32> },    // f: optional fill
+    Ellipse { a: Pos2, b: Pos2, c: Color32, w: f32, f: Option<Color32> },
     Free { pts: Vec<Pos2>, c: Color32, w: f32 },
     Highlight { pts: Vec<Pos2>, c: Color32, w: f32 },
     Redact { a: Pos2, b: Pos2 },
@@ -138,6 +138,12 @@ impl Shape {
         match self {
             Shape::Arrow { a, b, w, .. } => arrow_segments(*a, *b, *w).iter().any(|(s, e)| dist_seg(p, *s, *e) <= w / 2.0 + slack),
             Shape::Line { a, b, w, .. } => dist_seg(p, *a, *b) <= w / 2.0 + slack,
+            Shape::Rect { a, b, f: Some(_), .. } => norm_rect(*a, *b).expand(slack).contains(p),
+            Shape::Ellipse { a, b, f: Some(_), .. } => {
+                let r = norm_rect(*a, *b).expand(slack);
+                let d = (p - r.center()) / (r.size() / 2.0).max(Vec2::splat(0.5));
+                d.length_sq() <= 1.0
+            }
             Shape::Rect { a, b, w, .. } => {
                 let r = norm_rect(*a, *b);
                 near_polyline(p, &[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()], w / 2.0 + slack)
@@ -182,16 +188,22 @@ mod tests {
         assert!(line.hit(Pos2::new(50.0, 5.0), 4.0, TW));
         assert!(!line.hit(Pos2::new(50.0, 20.0), 4.0, TW));
         // rect is picked on its outline, not in its empty middle
-        let rect = Shape::Rect { a: Pos2::new(0.0, 0.0), b: Pos2::new(100.0, 100.0), c: Color32::RED, w: 4.0 };
+        let rect = Shape::Rect { a: Pos2::new(0.0, 0.0), b: Pos2::new(100.0, 100.0), c: Color32::RED, w: 4.0, f: None };
         assert!(rect.hit(Pos2::new(1.0, 50.0), 4.0, TW));
         assert!(!rect.hit(Pos2::new(50.0, 50.0), 4.0, TW));
+        // ...unless it is filled
+        let filled = Shape::Rect { a: Pos2::new(0.0, 0.0), b: Pos2::new(100.0, 100.0), c: Color32::RED, w: 4.0, f: Some(Color32::BLUE) };
+        assert!(filled.hit(Pos2::new(50.0, 50.0), 4.0, TW));
+        let oval = Shape::Ellipse { a: Pos2::new(0.0, 0.0), b: Pos2::new(100.0, 50.0), c: Color32::RED, w: 4.0, f: Some(Color32::BLUE) };
+        assert!(oval.hit(Pos2::new(50.0, 25.0), 0.0, TW));
+        assert!(!oval.hit(Pos2::new(3.0, 3.0), 0.0, TW)); // outside the curve, inside the bounds
         let redact = Shape::Redact { a: Pos2::new(0.0, 0.0), b: Pos2::new(10.0, 10.0) };
         assert!(redact.hit(Pos2::new(5.0, 5.0), 0.0, TW));
     }
 
     #[test]
     fn transform_scales_into_new_bounds() {
-        let mut r = Shape::Rect { a: Pos2::new(10.0, 10.0), b: Pos2::new(30.0, 20.0), c: Color32::RED, w: 4.0 };
+        let mut r = Shape::Rect { a: Pos2::new(10.0, 10.0), b: Pos2::new(30.0, 20.0), c: Color32::RED, w: 4.0, f: None };
         let from = r.bounds(TW);
         let to = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(40.0, 40.0));
         r.transform(from, to);
