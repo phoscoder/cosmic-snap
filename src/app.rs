@@ -113,6 +113,9 @@ pub(crate) struct App {
     status: String,
     phase: Phase,
     color_open: bool,
+    fill: Option<Color32>, // fill for new rectangles and ellipses
+    fill_pick: Color32,    // last fill colour, restored when fill is toggled back on
+    fill_open: bool,
     help: bool,
 }
 
@@ -152,6 +155,9 @@ impl App {
             status: if select { "Drag to select an area · click for full screen".into() } else { "Area selected · pick a tool".into() },
             phase: if select { Phase::Select { start: None, cur: None } } else { Phase::Edit },
             color_open: false,
+            fill: None,
+            fill_pick: PALETTE[0],
+            fill_open: false,
             resize_drag: None,
             help: true,
         }
@@ -383,6 +389,23 @@ impl App {
         self.commit(before);
     }
 
+    /// Set the fill for new shapes, and for the selected rectangle/ellipse if there is one.
+    fn set_fill(&mut self, fill: Option<Color32>) {
+        self.fill = fill;
+        if let Some(c) = fill {
+            self.fill_pick = c;
+        }
+        self.status = if fill.is_some() { "Fill on · rectangles and ellipses are filled".into() } else { "Fill off".into() };
+        let Some(i) = self.selected else { return };
+        let before = self.shapes.clone();
+        if let Some(Shape::Rect { f, .. } | Shape::Ellipse { f, .. }) = self.shapes.get_mut(i) {
+            if *f != fill {
+                *f = fill;
+                self.commit(before);
+            }
+        }
+    }
+
     fn delete_selected(&mut self) {
         if let Some(i) = self.selected.take() {
             if i < self.shapes.len() {
@@ -416,8 +439,8 @@ impl App {
         Some(match self.tool {
             Tool::Arrow => Shape::Arrow { a: p, b: p, c, w },
             Tool::Line => Shape::Line { a: p, b: p, c, w },
-            Tool::Rect => Shape::Rect { a: p, b: p, c, w },
-            Tool::Ellipse => Shape::Ellipse { a: p, b: p, c, w },
+            Tool::Rect => Shape::Rect { a: p, b: p, c, w, f: self.fill },
+            Tool::Ellipse => Shape::Ellipse { a: p, b: p, c, w, f: self.fill },
             Tool::Free => Shape::Free { pts: vec![p], c, w },
             Tool::Highlight => Shape::Highlight { pts: vec![p], c, w: w * 4.0 + 8.0 },
             Tool::Redact => Shape::Redact { a: p, b: p },
@@ -438,11 +461,17 @@ impl App {
                 painter.circle_filled(tp(*a), w * k / 2.0, *c);
                 painter.circle_filled(tp(*b), w * k / 2.0, *c);
             }
-            Shape::Rect { a, b, c, w } => {
+            Shape::Rect { a, b, c, w, f } => {
+                if let Some(f) = f {
+                    painter.rect_filled(Rect::from_two_pos(tp(*a), tp(*b)), 0.0, *f);
+                }
                 painter.rect_stroke(Rect::from_two_pos(tp(*a), tp(*b)), 0.0, Stroke::new(w * k, *c));
             }
-            Shape::Ellipse { a, b, c, w } => {
+            Shape::Ellipse { a, b, c, w, f } => {
                 let pts: Vec<_> = ellipse_points(*a, *b).into_iter().map(tp).collect();
+                if let Some(f) = f {
+                    painter.add(egui::Shape::convex_polygon(pts[..pts.len() - 1].to_vec(), *f, Stroke::NONE));
+                }
                 painter.add(egui::Shape::line(pts, Stroke::new(w * k, *c)));
             }
             Shape::Free { pts, c, w } => {
@@ -493,6 +522,7 @@ impl App {
 
         // ── keyboard ──
         let (mut copy, mut save, mut undo, mut redo, mut ocr, mut delete) = (false, false, false, false, false, false);
+        let mut toggle_fill = false;
         if !editing {
             ctx.input(|i| {
                 let cmd = i.modifiers.command;
@@ -519,6 +549,7 @@ impl App {
                         if i.key_pressed(*k) { self.color = PALETTE[n]; }
                     }
                     if i.key_pressed(egui::Key::O) { ocr = true; }
+                    if i.key_pressed(egui::Key::G) { toggle_fill = true; }
                     if i.key_pressed(egui::Key::B) { self.backdrop = !self.backdrop; }
                     if i.key_pressed(egui::Key::F1) { self.help = !self.help; }
                 }
@@ -613,6 +644,7 @@ impl App {
                 }
                 if resp.clicked() {
                     self.color_open = false;
+                    self.fill_open = false;
                     self.selected = resp.interact_pointer_pos().and_then(|p| self.pick(to_crop(p), 6.0 / s));
                 }
                 if self.obj_drag.is_none() {
@@ -659,6 +691,7 @@ impl App {
                 }
                 if resp.clicked() {
                     self.color_open = false;
+                    self.fill_open = false;
                     if let Some(p) = resp.interact_pointer_pos() {
                         let p = to_crop(p);
                         match self.tool {
@@ -795,6 +828,12 @@ impl App {
                         sep(ui);
                         if icon_btn(ui, Icon::Color, self.color_open, "Color (1–8)", cur_color).clicked() {
                             self.color_open = !self.color_open;
+                            self.fill_open = false;
+                        }
+                        let fill_col = self.fill.unwrap_or(Color32::TRANSPARENT);
+                        if icon_btn(ui, Icon::Fill, self.fill_open, "Fill for rectangles and ellipses (G toggles)", fill_col).clicked() {
+                            self.fill_open = !self.fill_open;
+                            self.color_open = false;
                         }
                         sep(ui);
                         if icon_btn(ui, Icon::Ocr, false, "Copy text from image (O)", cur_color).clicked() { ocr = true; }
@@ -830,12 +869,66 @@ impl App {
                             if resp.clicked() {
                                 self.color = c;
                                 self.color_open = false;
+                                self.fill_open = false;
                             }
                         }
                         egui::color_picker::color_edit_button_srgba(ui, &mut self.color, egui::color_picker::Alpha::Opaque);
                     });
                 });
             });
+        }
+
+        if self.fill_open {
+            let (cpos, cpivot) = if below || !above {
+                (Pos2::new(tbr.center().x, tbr.max.y + 8.0), Align2::CENTER_TOP)
+            } else {
+                (Pos2::new(tbr.center().x, tbr.min.y - 8.0), Align2::CENTER_BOTTOM)
+            };
+            let mut chosen: Option<Option<Color32>> = None;
+            egui::Area::new(egui::Id::new("fills")).order(egui::Order::Foreground).pivot(cpivot).fixed_pos(cpos).show(ctx, |ui| {
+                dark_frame().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::splat(7.0);
+                        // "no fill" swatch
+                        let (r, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                        let red = Color32::from_rgb(255, 69, 58);
+                        ui.painter().circle_stroke(r.center(), 10.0, Stroke::new(1.0_f32, Color32::from_gray(150)));
+                        ui.painter().line_segment([r.center() + Vec2::new(-7.0, 7.0), r.center() + Vec2::new(7.0, -7.0)], Stroke::new(1.8_f32, red));
+                        if self.fill.is_none() {
+                            ui.painter().circle_stroke(r.center(), 12.5, Stroke::new(2.0_f32, Color32::WHITE));
+                        }
+                        if resp.on_hover_text("No fill").clicked() {
+                            chosen = Some(None);
+                        }
+                        for c in PALETTE {
+                            let (r, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                            ui.painter().circle_filled(r.center(), 10.0, c);
+                            ui.painter().circle_stroke(r.center(), 10.0, Stroke::new(1.0_f32, Color32::from_gray(90)));
+                            if self.fill == Some(c) {
+                                ui.painter().circle_stroke(r.center(), 12.5, Stroke::new(2.0_f32, Color32::WHITE));
+                            }
+                            if resp.clicked() {
+                                chosen = Some(Some(c));
+                            }
+                        }
+                        // custom colour, with opacity for see-through fills
+                        let mut pick = self.fill.unwrap_or(self.fill_pick);
+                        if egui::color_picker::color_edit_button_srgba(ui, &mut pick, egui::color_picker::Alpha::OnlyBlend).changed() {
+                            chosen = Some(Some(pick));
+                        }
+                    });
+                });
+            });
+            if let Some(f) = chosen {
+                let from_swatch = f.map_or(true, |c| c.a() == 255 && PALETTE.contains(&c));
+                self.set_fill(f);
+                if from_swatch {
+                    self.fill_open = false;
+                }
+            }
+        }
+        if toggle_fill {
+            self.set_fill(if self.fill.is_some() { None } else { Some(self.fill_pick) });
         }
 
         // ── status pill ──
@@ -862,6 +955,7 @@ impl App {
                             ("T", "Text", "F1", "Hide this"),
                             ("V", "Resize region", "1–8", "Color"),
                             ("P", "Select / move", "Del", "Delete selected"),
+                            ("", "", "G", "Fill on / off"),
                         ];
                         for (a, b, c, d) in rows {
                             for (i, t) in [a, b, c, d].iter().enumerate() {

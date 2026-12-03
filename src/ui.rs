@@ -19,7 +19,7 @@ pub(crate) const PANEL: Color32 = Color32::from_rgb(28, 28, 32);
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Icon {
-    Pointer, Resize, Arrow, Line, Rect, Ellipse, Pen, Highlight, Redact, Marker, Text, Color, Undo, Redo, Copy, Save, Ocr, Backdrop, Close,
+    Pointer, Resize, Arrow, Line, Rect, Ellipse, Pen, Highlight, Redact, Marker, Text, Color, Fill, Undo, Redo, Copy, Save, Ocr, Backdrop, Close,
 }
 
 pub(crate) fn draw_icon(p: &egui::Painter, icon: Icon, c: Pos2, col: Color32, cur: Color32) {
@@ -96,6 +96,16 @@ pub(crate) fn draw_icon(p: &egui::Painter, icon: Icon, c: Pos2, col: Color32, cu
         Icon::Color => {
             p.circle_filled(c, 7.5, cur);
             p.circle_stroke(c, 9.0, Stroke::new(1.5_f32, Color32::from_white_alpha(200)));
+        }
+        Icon::Fill => {
+            // swatch square showing the fill colour (`cur`), or struck through when there is none
+            let r = Rect::from_center_size(c, Vec2::splat(16.0));
+            if cur.a() > 0 {
+                p.rect_filled(r, 3.0, cur);
+            } else {
+                p.line_segment([r.left_bottom() + Vec2::new(2.0, -2.0), r.right_top() + Vec2::new(-2.0, 2.0)], st);
+            }
+            p.rect_stroke(r, 3.0, st);
         }
         Icon::Undo => {
             let pts: Vec<Pos2> = (0..=10)

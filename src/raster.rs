@@ -147,6 +147,38 @@ pub(crate) fn blur_rect(img: &mut RgbaImage, a: Pos2, b: Pos2) {
     }
 }
 
+/// egui colours are premultiplied; split one into an opaque colour and its opacity for `blend`.
+fn unpremultiply(c: Color32) -> (Color32, f32) {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    (Color32::from_rgb(r, g, b), a as f32 / 255.0)
+}
+
+pub(crate) fn fill_rect(img: &mut RgbaImage, a: Pos2, b: Pos2, c: Color32) {
+    let (c, alpha) = unpremultiply(c);
+    let r = norm_rect(a, b);
+    for y in (r.min.y.round() as i32)..(r.max.y.round() as i32) {
+        for x in (r.min.x.round() as i32)..(r.max.x.round() as i32) {
+            blend(img, x, y, c, alpha);
+        }
+    }
+}
+
+/// Anti-aliased filled ellipse inscribed in the rect `a`–`b`.
+pub(crate) fn fill_ellipse(img: &mut RgbaImage, a: Pos2, b: Pos2, c: Color32) {
+    let (c, alpha) = unpremultiply(c);
+    let r = norm_rect(a, b);
+    let (cx, cy) = (r.center().x, r.center().y);
+    let (rx, ry) = ((r.width() / 2.0).max(0.5), (r.height() / 2.0).max(0.5));
+    for y in (r.min.y.floor() as i32 - 1)..=(r.max.y.ceil() as i32) {
+        for x in (r.min.x.floor() as i32 - 1)..=(r.max.x.ceil() as i32) {
+            let (dx, dy) = ((x as f32 + 0.5 - cx) / rx, (y as f32 + 0.5 - cy) / ry);
+            // signed distance to the edge, approximately in pixels
+            let d = (1.0 - (dx * dx + dy * dy).sqrt()) * rx.min(ry);
+            blend(img, x, y, c, (d + 0.5).clamp(0.0, 1.0) * alpha);
+        }
+    }
+}
+
 pub(crate) fn fill_circle(img: &mut RgbaImage, c: Pos2, r: f32, col: Color32) {
     for y in ((c.y - r - 1.0).floor() as i32)..=((c.y + r + 1.0).ceil() as i32) {
         for x in ((c.x - r - 1.0).floor() as i32)..=((c.x + r + 1.0).ceil() as i32) {
@@ -183,12 +215,18 @@ pub(crate) fn raster_shape(img: &mut RgbaImage, s: &Shape, font: Option<&FontArc
     match s {
         Shape::Arrow { a, b, c, w } => stroke_segments(img, &arrow_segments(*a, *b, *w), *w, *c, 1.0),
         Shape::Line { a, b, c, w } => stroke_segments(img, &[(*a, *b)], *w, *c, 1.0),
-        Shape::Rect { a, b, c, w } => {
+        Shape::Rect { a, b, c, w, f } => {
+            if let Some(f) = f {
+                fill_rect(img, *a, *b, *f);
+            }
             let r = norm_rect(*a, *b);
             let (p1, p2, p3, p4) = (r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom());
             stroke_segments(img, &[(p1, p2), (p2, p3), (p3, p4), (p4, p1)], *w, *c, 1.0)
         }
-        Shape::Ellipse { a, b, c, w } => {
+        Shape::Ellipse { a, b, c, w, f } => {
+            if let Some(f) = f {
+                fill_ellipse(img, *a, *b, *f);
+            }
             let pts = ellipse_points(*a, *b);
             let segs: Vec<_> = pts.windows(2).map(|p| (p[0], p[1])).collect();
             stroke_segments(img, &segs, *w, *c, 1.0)
@@ -296,5 +334,25 @@ mod tests {
         assert!(v > 100 && v < 160, "edge pixel {v}");
         assert_eq!(img.get_pixel(5, 30)[0], 0); // outside the rect is untouched
         assert_eq!(img.get_pixel(95, 30)[0], 255);
+    }
+
+    #[test]
+    fn filled_shapes_export_their_fill() {
+        let white = Rgba([255, 255, 255, 255]);
+        let blue = Color32::from_rgb(0, 0, 255);
+        let mut img = RgbaImage::from_pixel(100, 60, white);
+        let shapes = [
+            Shape::Rect { a: Pos2::new(5.0, 5.0), b: Pos2::new(45.0, 55.0), c: Color32::RED, w: 2.0, f: Some(blue) },
+            // half-transparent fill blends with what is underneath
+            Shape::Ellipse { a: Pos2::new(55.0, 5.0), b: Pos2::new(95.0, 55.0), c: Color32::RED, w: 2.0, f: Some(Color32::from_rgba_unmultiplied(0, 0, 255, 128)) },
+        ];
+        for s in &shapes {
+            raster_shape(&mut img, s, None);
+        }
+        assert_eq!(*img.get_pixel(25, 30), Rgba([0, 0, 255, 255]));
+        let mid = img.get_pixel(75, 30);
+        assert!(mid[0] > 110 && mid[0] < 145 && mid[2] == 255, "half blue {mid:?}");
+        assert_eq!(*img.get_pixel(57, 7), white); // outside the ellipse, inside its box
+        assert_eq!(*img.get_pixel(50, 30), white); // between the shapes
     }
 }
