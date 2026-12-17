@@ -3,12 +3,14 @@
 use crate::notify;
 use crate::raster::{blur, contrast, render};
 use crate::shapes::{arrow_segments, ellipse_points, Shape, Tool, HIGHLIGHT_ALPHA};
-use crate::system::{png_bytes, save_path, wl_copy};
+use crate::system::{default_file_name, png_bytes, save_dir, wl_copy};
 use crate::ui::{dark_frame, icon_btn, sep, Icon, ACCENT, PALETTE, PANEL};
 use ab_glyph::FontArc;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use image::RgbaImage;
+use std::path::PathBuf;
 use std::process::Command;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 pub(crate) enum Phase {
     Select { start: Option<Pos2>, cur: Option<Pos2> },
@@ -117,6 +119,8 @@ pub(crate) struct App {
     fill_pick: Color32,    // last fill colour, restored when fill is toggled back on
     fill_open: bool,
     help: bool,
+    /// Open save dialog: its answer, and the image as it was when Save was clicked.
+    saving: Option<(Receiver<Option<PathBuf>>, RgbaImage)>,
 }
 
 impl App {
@@ -160,6 +164,7 @@ impl App {
             fill_open: false,
             resize_drag: None,
             help: true,
+            saving: None,
         }
     }
 
@@ -316,9 +321,44 @@ impl App {
         }
     }
 
-    fn do_save(&mut self) {
-        let p = save_path();
-        self.status = match self.output().save(&p) {
+    /// Open the save dialog on a worker thread so the editor keeps drawing while it is up.
+    fn do_save(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if self.saving.is_some() {
+            return;
+        }
+        let dialog = rfd::FileDialog::new()
+            .set_title("Save screenshot")
+            .add_filter("PNG image", &["png"])
+            .set_directory(save_dir())
+            .set_file_name(default_file_name())
+            .set_parent(frame);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(dialog.save_file());
+            ctx.request_repaint();
+        });
+        self.saving = Some((rx, self.output()));
+        self.status = "Choose where to save…".into();
+    }
+
+    /// Write the image once the save dialog has answered.
+    fn poll_save(&mut self) {
+        let Some((rx, _)) = &self.saving else { return };
+        let answer = match rx.try_recv() {
+            Ok(a) => a,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => None,
+        };
+        let (_, img) = self.saving.take().unwrap();
+        let Some(mut p) = answer else {
+            self.status = "Save cancelled".into();
+            return;
+        };
+        if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+            p.as_mut_os_string().push(".png");
+        }
+        self.status = match img.save(&p) {
             Ok(_) => {
                 notify::saved(&p);
                 format!("Saved {}", p.display())
@@ -513,7 +553,7 @@ impl App {
         }
     }
 
-    fn edit_ui(&mut self, ctx: &egui::Context) {
+    fn edit_ui(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         let (fit, s) = self.geometry(ctx);
         let sel_s = Rect::from_min_size(fit.min + self.sel.min.to_vec2() * s, self.sel.size() * s);
         let (cw, ch) = (self.base.width() as f32, self.base.height() as f32);
@@ -1004,17 +1044,18 @@ impl App {
             // copy hands off to wl-copy, which keeps serving the clipboard after we exit
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if save { self.do_save(); }
+        if save { self.do_save(ctx, frame); }
         if ocr { self.do_ocr(); }
     }
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.poll_save();
         if matches!(self.phase, Phase::Select { .. }) {
             self.select_ui(ctx);
         } else {
-            self.edit_ui(ctx);
+            self.edit_ui(ctx, frame);
         }
     }
 }

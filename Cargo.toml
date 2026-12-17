@@ -12,6 +12,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 chrono = "0.4"
 ab_glyph = "0.2"
 notify-rust = { version = "4.19.0", default-features = false, features = ["z"] }
+rfd = "0.18"
 
 [profile.release]
 opt-level = 3

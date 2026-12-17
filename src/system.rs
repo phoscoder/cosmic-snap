@@ -29,11 +29,17 @@ pub(crate) fn wl_copy(data: &[u8], mime: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn save_path() -> PathBuf {
+/// Folder the save dialog opens in: ~/Pictures.
+pub(crate) fn save_dir() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
     let dir = PathBuf::from(home).join("Pictures");
     let _ = std::fs::create_dir_all(&dir);
-    dir.join(format!("screenshot-{}.png", chrono::Local::now().format("%Y%m%d-%H%M%S")))
+    dir
+}
+
+/// File name the save dialog suggests.
+pub(crate) fn default_file_name() -> String {
+    format!("screenshot-{}.png", chrono::Local::now().format("%Y%m%d-%H%M%S"))
 }
 
 pub(crate) fn capture() -> Option<PathBuf> {
