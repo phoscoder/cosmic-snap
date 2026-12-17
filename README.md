@@ -25,7 +25,7 @@ The binary is called `cosmic-snap`.
 - Color palette, custom color picker, mouse-wheel tool size, undo/redo
 - OCR: copy all text in the selection to the clipboard (Tesseract)
 - Optional backdrop: gradient padding with rounded corners, applied on export
-- Copy to the clipboard (closes the app) or save to `~/Pictures`
+- Copy to the clipboard (closes the app) or save it anywhere through a file dialog (opens in `~/Pictures`)
 - Native COSMIC desktop notifications for copy, save, OCR and errors
 
 ## Requirements
